@@ -168,31 +168,73 @@
       return;
     }
 
-    try {
-      localStorage.setItem('sys13SRYh_last_student_id', studentId);
-      localStorage.setItem('sys13SRYh_manual_profile_' + studentId, JSON.stringify({
+    const classNum = level.replace('ม.', '');
+    const classroom = `${classNum}/${room}`;
+    const btn = document.getElementById('btn-student-login');
+    const origBtnText = btn ? btn.innerText : 'เข้าสู่ห้องสอบ';
+    if (btn) {
+      btn.disabled = true;
+      btn.innerText = 'กำลังบันทึกข้อมูลลงระบบ...';
+    }
+
+    const proceedToExam = (finalProfile) => {
+      if (btn) {
+        btn.disabled = false;
+        btn.innerText = origBtnText;
+      }
+      const pName = (finalProfile && finalProfile.name) || name;
+      const pClass = (finalProfile && finalProfile.classroom) || classroom;
+      const pNum = (finalProfile && finalProfile.number) || number;
+      const pLevel = (finalProfile && finalProfile.gradeLevel) || level;
+
+      try {
+        localStorage.setItem('sys13SRYh_last_student_id', studentId);
+        localStorage.setItem('sys13SRYh_manual_profile_' + studentId, JSON.stringify({
+          name: pName,
+          gradeLevel: pLevel,
+          room: room,
+          number: pNum
+        }));
+      } catch (e) {}
+
+      currentUser = {
+        role: 'student',
+        username: studentId,
+        name: pName,
+        classroom: pClass,
+        number: pNum,
+        gradeLevel: pLevel
+      };
+      try { sessionStorage.setItem('sys13SRYh_active_session', JSON.stringify(currentUser)); } catch (e) {}
+      document.getElementById('student-name').innerText = `${pName} (รหัส: ${studentId} ม.${pClass} เลขที่ ${pNum})`;
+      switchView('student-section');
+      loadQuiz();
+    };
+
+    google.script.run
+      .withSuccessHandler(res => {
+        if (res && res.success) {
+          proceedToExam(res.student);
+        } else if (res && res.blocked) {
+          if (btn) { btn.disabled = false; btn.innerText = origBtnText; }
+          showPopup('ปิดการลงทะเบียนด้วยตนเอง', res.message || 'กรุณาติดต่อครูผู้สอนเพื่อเพิ่มรายชื่อในระบบ', 'warning');
+        } else {
+          // กรณีบันทึกไม่สำเร็จด้วยสาเหตุอื่น ยังอนุญาตให้เข้าสอบได้ แต่แจ้งเตือนไว้ใน console
+          console.warn('registerManualStudent warning:', res && res.message);
+          proceedToExam(null);
+        }
+      })
+      .withFailureHandler(err => {
+        console.warn('registerManualStudent error:', err);
+        proceedToExam(null);
+      })
+      .registerManualStudent({
+        studentId: studentId,
         name: name,
         gradeLevel: level,
         room: room,
         number: number
-      }));
-    } catch (e) {}
-
-    const classNum = level.replace('ม.', '');
-    const classroom = `${classNum}/${room}`;
-
-    currentUser = {
-      role: 'student',
-      username: studentId,
-      name: name,
-      classroom: classroom,
-      number: number,
-      gradeLevel: level
-    };
-    try { sessionStorage.setItem('sys13SRYh_active_session', JSON.stringify(currentUser)); } catch (e) {}
-    document.getElementById('student-name').innerText = `${name} (รหัส: ${studentId} ม.${classroom} เลขที่ ${number})`;
-    switchView('student-section');
-    loadQuiz();
+      });
   }
 
   // ==========================================
