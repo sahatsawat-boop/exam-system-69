@@ -695,12 +695,12 @@
       const cleanLesson = String(lesson || '').trim();
       const gradeNum = String(classroom || '').replace(/^ม\./i, '').split('/')[0].replace(/[^0-9]/g, '');
       const exactKey = (gradeNum ? ('ม.' + gradeNum) : '') + '_' + cleanLesson;
-      if (passingScores[exactKey] !== undefined && Number(passingScores[exactKey]) > 0) {
+      if (passingScores[exactKey] !== undefined && passingScores[exactKey] !== '' && !isNaN(Number(passingScores[exactKey])) && Number(passingScores[exactKey]) >= 0) {
         return Number(passingScores[exactKey]);
       }
       const keys = Object.keys(passingScores || {});
       for (let i = 0; i < keys.length; i++) {
-        if (keys[i].endsWith('_' + cleanLesson) && Number(passingScores[keys[i]]) > 0) {
+        if (keys[i].endsWith('_' + cleanLesson) && passingScores[keys[i]] !== undefined && passingScores[keys[i]] !== '' && !isNaN(Number(passingScores[keys[i]])) && Number(passingScores[keys[i]]) >= 0) {
           return Number(passingScores[keys[i]]);
         }
       }
