@@ -1613,12 +1613,13 @@
         const key = grade + '_' + lesson;
         
         const currentLimit = lessonSettings[key] || 10;
-        const passingScore = activePassingScores[key] || 5;
+        const rawPassScore = activePassingScores[key];
+        const passingScore = (rawPassScore !== undefined && rawPassScore !== null && rawPassScore !== '' && !isNaN(Number(rawPassScore))) ? Number(rawPassScore) : 5;
         const currentRooms = activeTargetRooms[key] || '*';
         const currentMode = activeLessonModes[key] || 'exam';
         const rCfg = activeRandomConfigs[key] || { randomCount: 0, shuffleQuestions: true, shuffleChoices: false };
         const isLocked = lessonLockStatus[key] === true;
-        const passcode = passcodes ? passcodes[key] : '';
+        const passcode = passcodes ? (passcodes[key] || '') : '';
         const lessonId = `lesson-control-${idx}`;
         html += `
           <div class="p-4 bg-gray-50 rounded-2xl border border-gray-200 space-y-3 overflow-hidden">
@@ -1641,18 +1642,16 @@
               </div>
               <div class="flex flex-wrap items-center gap-2 flex-shrink-0">
                 <div class="flex items-center gap-2">
-                  <span class="text-xs sm:text-sm font-bold ${isLocked ? 'text-rose-600' : 'text-emerald-600'}">${isLocked ? 'ล็อค' : 'เปิด'}</span>
+                  <span id="lock-label-${lessonId}" class="text-xs sm:text-sm font-bold ${isLocked ? 'text-rose-600' : 'text-emerald-600'}">${isLocked ? 'ล็อค' : 'เปิด'}</span>
                   <label class="relative inline-flex items-center cursor-pointer">
-                    <input type="checkbox" ${!isLocked ? 'checked' : ''} onchange="toggleLessonLock('${lesson.replace(/'/g, "\\'")}', this, '${grade.replace(/'/g, "\\'")}')" class="sr-only peer">
+                    <input type="checkbox" ${!isLocked ? 'checked' : ''} onchange="toggleLessonLock('${lesson.replace(/'/g, "\\'")}', this, '${grade.replace(/'/g, "\\'")}', '${lessonId}')" class="sr-only peer">
                     <div class="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-blue-300 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-green-500"></div>
                   </label>
                 </div>
-                ${isLocked ? `
-                  <div class="flex items-center gap-1.5 bg-rose-50 border border-rose-200 rounded-xl px-2 py-1">
-                    <input type="text" id="passcode-input-${lessonId}" value="${escapeHTML(passcode)}" placeholder="รหัสปลดล็อก" class="w-24 px-2 py-0.5 border border-rose-300 rounded-lg text-center text-xs font-mono font-bold focus:outline-none focus:ring-1 focus:ring-rose-500">
-                    <button onclick="savePasscode('${lesson.replace(/'/g, "\\'")}', '${lessonId}', this, '${grade.replace(/'/g, "\\'")}')" class="bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold px-2.5 py-0.5 rounded-lg transition-colors flex-shrink-0">บันทึกรหัส</button>
-                  </div>
-                ` : ''}
+                <div id="passcode-box-${lessonId}" class="${isLocked ? '' : 'hidden'} flex items-center gap-1.5 bg-rose-50 border border-rose-200 rounded-xl px-2 py-1">
+                  <input type="text" id="passcode-input-${lessonId}" value="${escapeHTML(passcode)}" placeholder="รหัส 4+ หลัก" class="w-24 px-2 py-0.5 border border-rose-300 rounded-lg text-center text-xs font-mono font-bold focus:outline-none focus:ring-1 focus:ring-rose-500">
+                  <button type="button" onclick="savePasscode('${lesson.replace(/'/g, "\\'")}', '${lessonId}', this, '${grade.replace(/'/g, "\\'")}')" class="bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold px-2.5 py-0.5 rounded-lg transition-colors flex-shrink-0">บันทึกรหัส</button>
+                </div>
               </div>
             </div>
 
@@ -1660,7 +1659,7 @@
             <div class="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs pt-2 border-t border-gray-200/80">
               <div class="flex items-center gap-1.5 max-w-full">
                 <span class="text-gray-600 font-semibold flex-shrink-0">โหมด:</span>
-                <select id="lesson-mode-${lessonId}" class="max-w-full px-2 py-1 border border-gray-300 rounded-lg text-xs focus:outline-none focus:ring-1 focus:ring-amber-500 font-semibold ${currentMode === 'practice' ? 'text-indigo-700 bg-indigo-50 border-indigo-200' : 'text-rose-700 bg-rose-50 border-rose-200'}">
+                <select id="lesson-mode-${lessonId}" onchange="updateLessonModeSelectStyle(this)" class="max-w-full px-2 py-1 border border-gray-300 rounded-lg text-xs focus:outline-none focus:ring-1 focus:ring-amber-500 font-semibold ${currentMode === 'practice' ? 'text-indigo-700 bg-indigo-50 border-indigo-200' : 'text-rose-700 bg-rose-50 border-rose-200'}">
                   <option value="exam" ${currentMode === 'exam' ? 'selected' : ''}>🔒 โหมดสอบจริง (กันทุจริต/ห้ามทำซ้ำ)</option>
                   <option value="practice" ${currentMode === 'practice' ? 'selected' : ''}>🔄 โหมดฝึกฝน/ทบทวน (ทำซ้ำได้)</option>
                 </select>
@@ -1696,14 +1695,25 @@
                 <input type="checkbox" id="shuffle-c-${lessonId}" ${rCfg.shuffleChoices === true ? 'checked' : ''} class="rounded text-teal-600 focus:ring-teal-500">
                 <span>สลับตัวเลือก A-E</span>
               </label>
-              <button onclick="saveLessonConfig('${lesson.replace(/'/g, "\\'")}', '${lessonId}', this, '${grade.replace(/'/g, "\\'")}')" class="ml-auto bg-amber-600 hover:bg-amber-700 text-white font-bold px-4 py-1.5 rounded-xl transition-colors flex-shrink-0 shadow-sm">บันทึก</button>
+              <button type="button" onclick="saveLessonConfig('${lesson.replace(/'/g, "\\'")}', '${lessonId}', this, '${grade.replace(/'/g, "\\'")}')" class="ml-auto bg-amber-600 hover:bg-amber-700 text-white font-bold px-4 py-1.5 rounded-xl transition-colors flex-shrink-0 shadow-sm">บันทึก</button>
             </div>
           </div>
         `;
       });
       html += '</div>';
       list.innerHTML = html;
+    }).withFailureHandler(err => {
+      list.innerHTML = `<div class="p-6 text-center text-rose-600 font-semibold">ไม่สามารถโหลดข้อมูลตั้งค่าบทเรียนได้: ${escapeHTML((err && err.message) || 'การเชื่อมต่อขัดข้อง')}</div>`;
     }).getAllLessonSettings(currentUser.username, currentUser.password);
+  }
+
+  function updateLessonModeSelectStyle(selectEl) {
+    if (!selectEl) return;
+    if (selectEl.value === 'practice') {
+      selectEl.className = 'max-w-full px-2 py-1 border border-indigo-200 rounded-lg text-xs focus:outline-none focus:ring-1 focus:ring-amber-500 font-semibold text-indigo-700 bg-indigo-50';
+    } else {
+      selectEl.className = 'max-w-full px-2 py-1 border border-rose-200 rounded-lg text-xs focus:outline-none focus:ring-1 focus:ring-amber-500 font-semibold text-rose-700 bg-rose-50';
+    }
   }
 
   function closeLessonSettings() {
@@ -1739,7 +1749,12 @@
       }
       const key = gradeLevel + '_' + lesson;
       lessonSettings[key] = minutes;
-      showPopup('สำเร็จ', res.message || 'บันทึกการตั้งค่าวิชาเรียบร้อยแล้ว', 'success');
+      clearQuizCache();
+      showPopup('สำเร็จ', (res && res.message) || 'บันทึกการตั้งค่าวิชาเรียบร้อยแล้ว', 'success');
+    }).withFailureHandler(err => {
+      btnElement.innerText = originalText;
+      btnElement.disabled = false;
+      handleServerError(err);
     }).saveLessonConfig(currentUser.username, currentUser.password, lesson, minutes, passingScore, gradeLevel, targetRooms, lessonMode, randomCount, shuffleQuestions, shuffleChoices);
   }
 
@@ -1803,7 +1818,7 @@
     });
   }
 
-  function toggleLessonLock(lesson, checkbox, gradeLevel) {
+  function toggleLessonLock(lesson, checkbox, gradeLevel, lessonId) {
     const isEnabled = checkbox.checked;
     const isLocked = !isEnabled;
     checkbox.disabled = true;
@@ -1816,16 +1831,40 @@
       } else {
         const key = gradeLevel + '_' + lesson;
         lessonLockStatus[key] = isLocked;
-        showPopup('อัปเดตสำเร็จ', `บทเรียน "${lesson}" ถูก${isLocked ? 'ล็อค' : 'ปลดล็อค'}แล้ว`, 'info', () => {
-          openLessonSettings();
-        });
+        clearQuizCache();
+        // อัปเดตป้ายสถานะและกล่องรหัสปลดล็อกเฉพาะการ์ดนี้ ไม่รีโหลดทั้งหน้าต่าง (กันค่าที่แก้ค้างไว้หาย)
+        if (lessonId) {
+          const lbl = document.getElementById(`lock-label-${lessonId}`);
+          const passBox = document.getElementById(`passcode-box-${lessonId}`);
+          const passInput = document.getElementById(`passcode-input-${lessonId}`);
+          if (lbl) {
+            lbl.innerText = isLocked ? 'ล็อค' : 'เปิด';
+            lbl.className = `text-xs sm:text-sm font-bold ${isLocked ? 'text-rose-600' : 'text-emerald-600'}`;
+          }
+          if (passBox) {
+            passBox.classList.toggle('hidden', !isLocked);
+          }
+          if (passInput && res && res.passcode && !passInput.value) {
+            passInput.value = res.passcode;
+          }
+          if (isLocked && passInput && !passInput.value.trim()) {
+            passInput.focus();
+          }
+        }
+        showFloatingToast(`บทเรียน "${lesson}" ถูก${isLocked ? 'ล็อค' : 'ปลดล็อค'}แล้ว`, 'success');
       }
+    }).withFailureHandler(err => {
+      checkbox.disabled = false;
+      checkbox.checked = !isEnabled;
+      handleServerError(err);
     }).setLessonLockStatus(currentUser.username, currentUser.password, lesson, isLocked, gradeLevel);
   }
 
   function savePasscode(lessonName, lessonId, btn, gradeLevel) {
     const passcode = document.getElementById(`passcode-input-${lessonId}`).value.trim();
-    if (passcode === '') return showPopup('ข้อมูลไม่ถูกต้อง', 'กรุณากรอกรหัสผ่านก่อนบันทึก', 'warning');
+    if (passcode.length < 4) {
+      return showPopup('ข้อมูลไม่ถูกต้อง', 'กรุณากรอกรหัสปลดล็อกอย่างน้อย 4 หลัก (เพื่อตรงกับหน้าปลดล็อกของนักเรียน)', 'warning');
+    }
     
     const originalText = btn.innerText;
     btn.innerText = '...';
@@ -1835,10 +1874,15 @@
       btn.innerText = originalText;
       btn.disabled = false;
       if (res && res.success) {
+        clearQuizCache();
         showPopup('สำเร็จ', res.message || 'บันทึกรหัสปลดล็อกเรียบร้อยแล้ว', 'success');
       } else {
-        showPopup('เกิดข้อผิดพลาด', res.message || 'ไม่สามารถบันทึกรหัสผ่านได้', 'error');
+        showPopup('เกิดข้อผิดพลาด', (res && (res.message || res.error)) || 'ไม่สามารถบันทึกรหัสผ่านได้', 'error');
       }
+    }).withFailureHandler(err => {
+      btn.innerText = originalText;
+      btn.disabled = false;
+      handleServerError(err);
     }).saveLessonPasscode(currentUser.username, currentUser.password, lessonName, passcode, gradeLevel);
   }
 
@@ -1979,13 +2023,13 @@
     const cleanLesson = String(lesson).trim();
     const gradeNum = String(classroom || '').replace(/^ม\./i, '').split('/')[0].replace(/[^0-9]/g, '');
     const exactKey = (gradeNum ? ('ม.' + gradeNum) : '') + '_' + cleanLesson;
-    if (scoreReportPassingMap[exactKey] !== undefined && Number(scoreReportPassingMap[exactKey]) > 0) {
+    if (scoreReportPassingMap[exactKey] !== undefined && scoreReportPassingMap[exactKey] !== '' && !isNaN(Number(scoreReportPassingMap[exactKey])) && Number(scoreReportPassingMap[exactKey]) >= 0) {
       return Number(scoreReportPassingMap[exactKey]);
     }
     const keys = Object.keys(scoreReportPassingMap);
     for (let i = 0; i < keys.length; i++) {
       const k = keys[i];
-      if (k.endsWith('_' + cleanLesson) && Number(scoreReportPassingMap[k]) > 0) {
+      if (k.endsWith('_' + cleanLesson) && scoreReportPassingMap[k] !== undefined && scoreReportPassingMap[k] !== '' && !isNaN(Number(scoreReportPassingMap[k])) && Number(scoreReportPassingMap[k]) >= 0) {
         return Number(scoreReportPassingMap[k]);
       }
     }
