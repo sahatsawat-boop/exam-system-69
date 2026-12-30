@@ -239,10 +239,110 @@
     applyTheme(nextTheme);
   }
 
+  // ===== ระบบ 7 โทนสี (ค่าเริ่มต้น: แดง-ขาว สีประจำโรงเรียน) =====
+  const COLOR_THEMES = [
+    { id: 'crimson', name: 'แดง-ขาว (ประจำโรงเรียน)', desc: 'แดงเลือดหมูเข้มตัดขาวสะอาด', swatch: '#b91c1c', ring: '#7f1d1d' },
+    { id: 'navy',    name: 'Royal Navy',              desc: 'น้ำเงินกรมท่า-ฟ้าคราม สุภาพ', swatch: '#1d4ed8', ring: '#0f172a' },
+    { id: 'teal',    name: 'Emerald Teal',            desc: 'เขียวมรกต-กรมท่า (โทนเดิม)',  swatch: '#0d9488', ring: '#0f172a' },
+    { id: 'paper',   name: 'Warm Paper',              desc: 'กระดาษครีมอุ่นถนอมสายตา',    swatch: '#b45309', ring: '#f7f2e7' },
+    { id: 'indigo',  name: 'Indigo Violet',           desc: 'ม่วงครามทันสมัย สายเทค',      swatch: '#4f46e5', ring: '#1e1b4b' },
+    { id: 'rose',    name: 'Rose Berry',              desc: 'ชมพูทับทิม-กุหลาบ สดใส',      swatch: '#e11d48', ring: '#4c0519' },
+    { id: 'forest',  name: 'Forest Sage',             desc: 'เขียวไพร-มะกอก สบายตา',       swatch: '#15803d', ring: '#14532d' }
+  ];
+  const DEFAULT_COLOR_THEME = 'crimson';
+
+  function applyColorTheme(themeId) {
+    const found = COLOR_THEMES.find(t => t.id === themeId) || COLOR_THEMES[0];
+    document.documentElement.setAttribute('data-color-theme', found.id);
+    document.querySelectorAll('.color-theme-dot').forEach(el => {
+      el.style.background = found.swatch;
+    });
+    const pop = document.getElementById('theme-picker-popover');
+    if (pop && !pop.classList.contains('hidden')) {
+      renderThemePickerItems(pop, found.id);
+    }
+  }
+
+  function selectColorTheme(themeId) {
+    try { localStorage.setItem('sys13SRYh_color_theme', themeId); } catch (e) {}
+    applyColorTheme(themeId);
+    closeThemePicker();
+  }
+
+  function renderThemePickerItems(container, activeId) {
+    container.innerHTML = `
+      <div class="px-3 py-2 border-b border-slate-100 flex items-center justify-between">
+        <span class="text-xs font-extrabold text-slate-800">🎨 เลือกโทนสีระบบ</span>
+        <span class="text-[10px] text-slate-400 font-semibold">7 ธีม</span>
+      </div>
+      <div class="p-1.5 space-y-1">
+        ${COLOR_THEMES.map(t => {
+          const isActive = t.id === activeId;
+          return `
+            <button type="button" onclick="selectColorTheme('${t.id}')" class="w-full text-left px-2.5 py-2 rounded-xl flex items-center gap-2.5 transition-all ${isActive ? 'bg-slate-100 font-bold' : 'hover:bg-slate-50'}">
+              <span class="w-5 h-5 rounded-full flex-shrink-0 shadow-sm border-2" style="background:${t.swatch}; border-color:${t.ring};"></span>
+              <span class="flex-1 min-w-0">
+                <span class="block text-xs font-bold text-slate-800 truncate">${t.name}</span>
+                <span class="block text-[10px] text-slate-500 truncate">${t.desc}</span>
+              </span>
+              ${isActive ? '<span class="text-xs font-extrabold" style="color:' + t.swatch + '">✓</span>' : ''}
+            </button>
+          `;
+        }).join('')}
+      </div>
+    `;
+  }
+
+  function closeThemePicker() {
+    const pop = document.getElementById('theme-picker-popover');
+    if (pop) pop.classList.add('hidden');
+  }
+
+  function toggleThemePicker(btnEl, evt) {
+    if (evt) evt.stopPropagation();
+    let pop = document.getElementById('theme-picker-popover');
+    if (!pop) {
+      pop = document.createElement('div');
+      pop.id = 'theme-picker-popover';
+      pop.className = 'hidden fixed z-[120] bg-white border border-slate-200 rounded-2xl shadow-2xl overflow-hidden';
+      pop.addEventListener('click', e => e.stopPropagation());
+      document.body.appendChild(pop);
+      document.addEventListener('click', closeThemePicker);
+      document.addEventListener('keydown', e => { if (e.key === 'Escape') closeThemePicker(); });
+    }
+    const isOpening = pop.classList.contains('hidden') || pop.dataset.anchorBtn !== String(btnEl ? btnEl.offsetLeft + '_' + btnEl.offsetTop : '');
+    if (!isOpening) {
+      pop.classList.add('hidden');
+      return;
+    }
+    const activeId = document.documentElement.getAttribute('data-color-theme') || DEFAULT_COLOR_THEME;
+    renderThemePickerItems(pop, activeId);
+    pop.classList.remove('hidden');
+
+    if (btnEl && btnEl.getBoundingClientRect) {
+      const rect = btnEl.getBoundingClientRect();
+      const popW = pop.offsetWidth || 250;
+      const popH = pop.offsetHeight || 340;
+      let left = rect.right - popW;
+      if (left < 12) left = 12;
+      if (left + popW > window.innerWidth - 12) left = window.innerWidth - popW - 12;
+      let top = rect.bottom + 8;
+      if (top + popH > window.innerHeight - 12) top = Math.max(12, rect.top - popH - 8);
+      pop.style.left = left + 'px';
+      pop.style.top = top + 'px';
+      pop.dataset.anchorBtn = String(btnEl.offsetLeft + '_' + btnEl.offsetTop);
+    }
+  }
+
   (function initThemeOnLoad() {
     let saved = 'light';
-    try { saved = localStorage.getItem('sys13SRYh_theme') || 'light'; } catch (e) {}
+    let savedColor = DEFAULT_COLOR_THEME;
+    try {
+      saved = localStorage.getItem('sys13SRYh_theme') || 'light';
+      savedColor = localStorage.getItem('sys13SRYh_color_theme') || DEFAULT_COLOR_THEME;
+    } catch (e) {}
     applyTheme(saved);
+    applyColorTheme(savedColor);
   })();
 
   // ==========================================
