@@ -254,15 +254,22 @@
       </div>
     `;
 
-    // ดึงสถานะการส่งข้อสอบจากเซิร์ฟเวอร์สดเสมอ เพื่อรองรับกรณีครูลบคะแนนให้นักเรียนสอบใหม่ทันที
-    if (cachedMeta && cachedQuestions) {
-      lessonSettings = cachedMeta.timeSettings || {};
-      lessonLockStatus = cachedMeta.lockStatus || {};
-      lessonModes = cachedMeta.lessonModes || {};
-      lessonRandomConfigs = cachedMeta.randomConfigs || {};
+    // ดึงการตั้งค่าบทเรียนล่าสุด (เปิด/ล็อก, เวลา, โหมด, การสุ่ม) และสถานะการส่งข้อสอบจากเซิร์ฟเวอร์สดเสมอ
+    // เพื่อให้การแก้ไขของครูมีผลกับนักเรียนทันที ไม่ต้องรอแคช localStorage 5 นาที
+    if (cachedQuestions) {
       allQuestions = cachedQuestions || [];
-      runServerFunction('getCompletedLessonsForStudent', currentUser.username)
-        .then(completedResults => {
+      Promise.all([
+        runServerFunction('getLessonSettingsForStudent', currentUser.gradeLevel, currentUser.classroom),
+        runServerFunction('getCompletedLessonsForStudent', currentUser.username)
+      ])
+        .then(([settingsResults, completedResults]) => {
+          lessonSettings = (settingsResults && settingsResults[0]) || {};
+          lessonLockStatus = (settingsResults && settingsResults[1]) || {};
+          lessonModes = (settingsResults && settingsResults[2]) || {};
+          lessonRandomConfigs = (settingsResults && settingsResults[3]) || {};
+          setCache('meta_' + currentUser.gradeLevel + '_' + currentUser.classroom,
+            { timeSettings: lessonSettings, lockStatus: lessonLockStatus, lessonModes: lessonModes, randomConfigs: lessonRandomConfigs });
+
           if (completedResults && completedResults.completedLessons) {
             completedLessons = completedResults.completedLessons || [];
             latestScoresMap = completedResults.latestScores || {};
@@ -273,7 +280,13 @@
           renderQuizList();
         })
         .catch(err => {
-          console.error("Completed lessons check failed:", err);
+          console.error("Fresh settings/completed check failed, falling back to cache:", err);
+          if (cachedMeta) {
+            lessonSettings = cachedMeta.timeSettings || {};
+            lessonLockStatus = cachedMeta.lockStatus || {};
+            lessonModes = cachedMeta.lessonModes || {};
+            lessonRandomConfigs = cachedMeta.randomConfigs || {};
+          }
           completedLessons = [];
           latestScoresMap = {};
           renderQuizList();
@@ -432,14 +445,17 @@
       const safeArg = escapeHTML(lName).replace(/'/g, "\\'");
 
       if (isCompleted && mode === 'practice') {
+        const needsUnlock = (isLocked && !unlockedLessons[lName]);
+        const clickHandler = needsUnlock ? `openUnlockModal('${safeArg}')` : `startLessonQuiz('${safeArg}')`;
         html += `
-          <div onclick="startLessonQuiz('${safeArg}')" class="bg-white p-5 rounded-2xl border-2 border-teal-200 hover:border-teal-600 hover:shadow-lg transition-all cursor-pointer group flex items-center justify-between gap-4">
+          <div onclick="${clickHandler}" class="bg-white p-5 rounded-2xl border-2 ${needsUnlock ? 'border-amber-200 hover:border-amber-500' : 'border-teal-200 hover:border-teal-600'} hover:shadow-lg transition-all cursor-pointer group flex items-center justify-between gap-4">
             <div class="flex items-start gap-3.5 min-w-0">
-              <div class="w-11 h-11 rounded-xl bg-teal-50 text-teal-700 group-hover:bg-teal-600 group-hover:text-white flex items-center justify-center transition-colors flex-shrink-0 font-bold">🔄</div>
+              <div class="w-11 h-11 rounded-xl ${needsUnlock ? 'bg-amber-50 text-amber-600 group-hover:bg-amber-500' : 'bg-teal-50 text-teal-700 group-hover:bg-teal-600'} group-hover:text-white flex items-center justify-center transition-colors flex-shrink-0 font-bold">${needsUnlock ? '🔒' : '🔄'}</div>
               <div class="min-w-0">
                 <div class="flex flex-wrap items-center gap-2">
                   <h4 class="font-extrabold text-slate-900 text-sm sm:text-base truncate group-hover:text-teal-700">${escapeHTML(lName)}</h4>
                   <span class="text-[10px] bg-teal-50 text-teal-700 font-bold px-2 py-0.5 rounded-md border border-teal-200">โหมดฝึกทบทวน</span>
+                  ${needsUnlock ? '<span class="text-[10px] bg-amber-50 text-amber-700 font-bold px-2 py-0.5 rounded-md border border-amber-200">🔒 ล็อค</span>' : ''}
                 </div>
                 <div class="flex flex-wrap items-center gap-2 text-xs text-slate-500 mt-1.5">
                   ${latestScoreDisplay !== null ? `<span class="font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-md">คะแนนล่าสุด: ${latestScoreDisplay}</span>` : ''}
@@ -447,7 +463,7 @@
                 </div>
               </div>
             </div>
-            <span class="px-3 py-2 rounded-xl bg-slate-900 group-hover:bg-teal-600 text-white text-xs font-bold transition-colors flex-shrink-0">ทำซ้ำ</span>
+            <span class="px-3 py-2 rounded-xl ${needsUnlock ? 'bg-amber-500 group-hover:bg-amber-600' : 'bg-slate-900 group-hover:bg-teal-600'} text-white text-xs font-bold transition-colors flex-shrink-0">${needsUnlock ? 'ปลดล็อก' : 'ทำซ้ำ'}</span>
           </div>
         `;
       } else if (isCompleted) {
@@ -778,8 +794,17 @@
 
     let chosenQuestions = [];
     let choiceOrderMap = {};
+    const cfgSig = `${rCfg.randomCount || 0}|${rCfg.shuffleQuestions !== false ? 1 : 0}|${rCfg.shuffleChoices === true ? 1 : 0}`;
+    let hasSavedAnswers = false;
+    try { hasSavedAnswers = Boolean(localStorage.getItem(getSaveKey())); } catch (e) {}
 
-    if (savedPlan && Array.isArray(savedPlan.ids) && savedPlan.ids.length > 0 && savedPlan.ids.every(id => qById[id])) {
+    const canReuseSavedPlan = savedPlan &&
+      Array.isArray(savedPlan.ids) &&
+      savedPlan.ids.length > 0 &&
+      savedPlan.ids.every(id => qById[id]) &&
+      (hasSavedAnswers || savedPlan.cfgSig === cfgSig);
+
+    if (canReuseSavedPlan) {
       chosenQuestions = savedPlan.ids.map(id => qById[id]);
       choiceOrderMap = savedPlan.choiceOrders || {};
     } else {
@@ -797,6 +822,7 @@
       });
       try {
         localStorage.setItem(planKey, JSON.stringify({
+          cfgSig: cfgSig,
           ids: chosenQuestions.map(q => (q.sheetName || '') + '_' + q.row),
           choiceOrders: choiceOrderMap
         }));
@@ -1261,8 +1287,12 @@
           startLessonQuiz(lessonToStart);
         });
       } else {
-        showPopup('รหัสผ่านไม่ถูกต้อง', res.message || 'รหัสผ่านปลดล็อกไม่ถูกต้อง กรุณาลองใหม่อีกครั้ง', 'error');
+        showPopup('รหัสผ่านไม่ถูกต้อง', (res && res.message) || 'รหัสผ่านปลดล็อกไม่ถูกต้อง กรุณาลองใหม่อีกครั้ง', 'error');
       }
+    }).withFailureHandler(err => {
+      submitBtn.disabled = false;
+      submitBtn.innerText = originalText;
+      handleServerError(err);
     }).verifyLessonPasscode(currentUnlockingLesson, passcode, currentUser.gradeLevel, currentUser.classroom);
   }
 
